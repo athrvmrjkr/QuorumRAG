@@ -1,0 +1,20 @@
+{
+  "timestamp": "2026-12-03 01:19:05",
+  "platform": "win32",
+  "cpu_count": 16,
+  "baseline": {
+    "rss_boot_mb": 18.5,
+    "rss_after_init_mb": 349.66,
+    "rss_peak_infer_mb": 352.1,
+    "rss_after_trim_mb": 352.1,
+    "elapsed_sec": 0.79
+  },
+  "hardened": {
+    "rss_boot_mb": 18.52,
+    "rss_after_init_mb": 130.96,
+    "rss_peak_infer_mb": 254.74,
+    "rss_after_trim_mb": 254.75,
+    "elapsed_sec": 0.33
+  },
+  "reduction_pct": 27.6
+}

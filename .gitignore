@@ -34,3 +34,5 @@ Thumbs.db
 COMMANDS.txt
 *.md
 !README.md
+!EVALUATION_REPORT.md
+!INGESTION_REPORT.md

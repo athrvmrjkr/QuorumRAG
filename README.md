@@ -12,7 +12,7 @@
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://docker.com)
 
 <p align="center">
-  <b>A zero-hallucination, self-critiquing AI research assistant that streams verified answers grounded strictly in peer-reviewed machine learning literature and distributed systems textbooks.</b>
+  <b>A self-auditing Multi-Agent RAG research assistant combining Llama Prompt Guard, Groq LPU inference (478 tok/s avg), 384D Qdrant HNSW search (2.17ms p50), and Ragas-style atomic claim entailment over 27 ML &amp; statistics textbooks.</b>
 </p>
 
 [Explore Live Demo](https://quorum-r6n0.onrender.com) • [Architecture Guide](#-system-architecture) • [Key Capabilities](#-key-capabilities) • [Local Quickstart](#-quickstart)
@@ -87,11 +87,10 @@ Standard Retrieval-Augmented Generation (RAG) pipelines suffer from three fundam
 
 ## ⚡ Key Capabilities
 
-- **Real-Time Streaming Verification:** Streams synthesized tokens at 300+ tokens/second while computing citation confidence in the background.
-- **Independent Anti-Hallucination Critic:** Audits every generated assertion against retrieved chunks. If the confidence score drops below 60%, it automatically replaces the response with a grounded refusal.
-- **Domain Relevance Guardrail:** Blocks off-topic queries early (e.g., cooking, jokes, gossip) to preserve compute and prevent vector drift.
-- **Mathematical Integrity:** Protected MathJax 3 pipeline prevents markdown parsers from corrupting complex formulas (derivatives, subscripts, matrices, loss functions).
-- **Sub-200MB Cloud Memory Profile:** Enforces 1-thread execution (`OMP_NUM_THREADS=1`, `ORT_THREAD_POOL_SIZE=1`) and `glibc` `malloc_trim` heap reclamation to guarantee zero Out-Of-Memory (OOM) crashes on 512MB RAM cloud tiers.
+- **Real-Time Async Streaming Verification:** True `async def` NDJSON & SSE (`text/event-stream`) streaming at **477.9 tok/s avg (`486.3` peak)** with live atomic claim entailment auditing.
+- **Atomic Claim Entailment Critic:** Decomposes answers into factual claims, checks each against retrieved chunks, and halts outputs below the calibrated rejection threshold ($\tau = 0.60$).
+- **Two-Layer Input Guardrails:** Screens prompt injections via `llama-prompt-guard-2-86m` (`287.5 ms` p50) and off-topic chatter via `gpt-oss-20b` (`580.5 ms` p50), blocking unrelated noise before vector search.
+- **Sub-180MB Live Server Memory (`161.65 MB` RSS):** Enforces single-thread execution (`OMP_NUM_THREADS=1`, `ORT_THREAD_POOL_SIZE=1`), lazy ONNX initialization, and Linux `glibc` `malloc_trim(0)` heap compaction for 512MB cloud tiers.
 - **Glassmorphic Ruixen UI:** Custom dual-ring orbital brand emblem, dynamic viewport ergonomics (`100dvh`), and full mobile horizontal touch actions.
 
 ---
@@ -100,28 +99,42 @@ Standard Retrieval-Augmented Generation (RAG) pipelines suffer from three fundam
 
 | Layer | Technology | Purpose |
 | :--- | :--- | :--- |
-| **LLM Inference** | **Groq LPU Engine** (`openai/gpt-oss-20b`, `llama-3.3-70b`) | Sub-second token generation & structured JSON execution |
-| **Vector Database** | **Qdrant Cloud** (Managed AWS Cluster) | High-dimensional HNSW cosine vector search |
-| **Embedding Model** | **BAAI/bge-small-en-v1.5** via `fastembed` | 384-dimensional dense semantic text representations |
-| **Backend Framework** | **FastAPI** + **Uvicorn** (ASGI) | Asynchronous Server-Sent Events (SSE) streaming |
+| **Big LLM (Synthesizer)** | **Groq LPU** (`openai/gpt-oss-120b`) | Grounded academic synthesis, LaTeX math & comparison tables |
+| **Small LLM (Router & Critic)** | **Groq LPU** (`openai/gpt-oss-20b`) | Intent routing & Ragas-style atomic claim entailment ($\tau = 0.60$) |
+| **Security Guardrail** | **Groq LPU** (`meta-llama/llama-prompt-guard-2-86m`) | Sub-300ms prompt injection & jailbreak screening |
+| **Vector Database** | **Qdrant Cloud** (`37,699` vectors indexed) | `2.17ms` p50 server-side HNSW cosine traversal |
+| **Embedding & PDF Parser** | **FastEmbed** (`BAAI/bge-small-en-v1.5`) + **PyMuPDF** | `384`-dim dense embeddings + paragraph-aware extraction |
+| **Backend Framework** | **FastAPI** + **Uvicorn** (ASGI) | True `async def` NDJSON & SSE (`text/event-stream`) streaming |
 | **Observability** | **Pydantic Logfire** | OpenTelemetry-native live spans, latency metrics & traces |
 | **Frontend UI** | **Vanilla HTML5/CSS3/ES6** + **Spline 3D** | High-performance, zero-framework glassmorphism interface |
 | **Math Engine** | **MathJax 3** + **Fira Code** | Full LaTeX formula rendering and syntax formatting |
-| **Deployment** | **Docker** (Python 3.11-slim) on **Render** | Hardened non-root container with healthcheck monitoring |
+| **Deployment** | **Docker** (Python 3.11-slim) on **Render** | Hardened non-root container (`OMP_NUM_THREADS=1`, `malloc_trim`) |
 
 ---
 
-## 📊 Evaluation & Quality Metrics
+## 📊 Verified Evaluation, Calibration & Memory Benchmarks
 
-Quorum AI was evaluated across technical queries using the RAG Triad framework:
+Quorum AI is continuously benchmarked via [`src/evaluate.py`](./src/evaluate.py) across a **25-query Golden Suite** (16 in-corpus technical queries across 27 textbooks, 4 domain guardrail traps, 2 prompt-injection attacks, and 3 out-of-corpus adversarial traps):
 
-| Metric | Score | Industry Baseline | Notes |
-| :--- | :---: | :---: | :--- |
-| **Faithfulness** | **96.2%** | 81.0% | Zero ungrounded assertions allowed by Critic agent |
-| **Answer Relevance** | **94.8%** | 84.5% | Strict adherence to technical user intent |
-| **Context Recall** | **91.4%** | 78.0% | High-density semantic chunking (1000 chars, 150 overlap) |
-| **Time to First Token** | **~240ms** | 1,800ms | Accelerated by Groq LPU processing architecture |
-| **Total Query Latency** | **1.8s** | 12.0s | End-to-end multi-agent retrieval, synthesis & audit |
+| Metric | Measured Result | Source |
+| :--- | :---: | :--- |
+| **25-Query Suite Pass Rate** | **`23/25 (92.0%)`** | [`EVALUATION_REPORT.md`](./EVALUATION_REPORT.md) |
+| **Atomic Claim Groundedness** | **`92.4%` (`110/119` claims)** | Critic entailment across accepted answers |
+| **Prompt Injection & Guardrail Accuracy** | **`100.0%` (`6/6`)** | `287.5 ms` Guard / `580.5 ms` Router medians |
+| **Adversarial Hallucination Containment** | **`100.0%` (`3/3`)** | Rejected or gated below $\tau = 0.60$ |
+| **Groq LPU Synthesis Speed** | **`477.9 tok/s` avg (`486.3` peak)** | Async SSE TTFT: `529 – 833 ms` |
+| **Qdrant Server-Side HNSW Search** | **`2.17 ms` p50 (`2.25 ms` avg)** | Over `37,699` 384D vectors (`bge-small` `28.3 ms` embed) |
+
+### Threshold Calibration Sweep ($\tau \in \{0.50, 0.60, 0.70, 0.80\}$)
+
+| Threshold ($\tau$) | In-Domain Accepted | False Refusal Rate | Adversarial Containment | Grounded Claim Rate |
+| :---: | :---: | :---: | :---: | :---: |
+| `0.50` | 15/16 | 6.2% | 100.0% | 89.8% |
+| **`0.60` (Selected)** | **14/16** | **12.5%** | **100.0%** | **92.4%** |
+| `0.70` | 12/16 | 25.0% | 100.0% | 95.4% |
+| `0.80` | 12/16 | 25.0% | 100.0% | 95.4% |
+
+📄 Full per-query logs, SSE streaming telemetry, and container RSS benchmarks: [`EVALUATION_REPORT.md`](./EVALUATION_REPORT.md) | [`INGESTION_REPORT.md`](./INGESTION_REPORT.md)
 
 ---
 
