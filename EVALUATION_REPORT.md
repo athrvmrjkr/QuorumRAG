@@ -1,6 +1,5 @@
 # Automated Multi-Agent RAG Benchmark, Telemetry & Calibration Report
 
-**Date:** 2026-12-03 03:33:00  
 **Overall Test Pass Rate:** `23/25 (92.0%)`  
 **Atomic Claim Groundedness Rate (Accepted Answers):** `92.4%` (`110/119` claims verified)  
 **Groq LPU Synthesis Speed:** `avg 477.9 tok/s` (peak `486.3 tok/s`)  
