@@ -343,9 +343,15 @@ class VectorStore:
 
     @staticmethod
     def _is_toc_or_index_chunk(text: str) -> bool:
-        """Detect Table-of-Contents or Back-of-Book Index pages that pack keywords without prose."""
+        """Detect Table-of-Contents, Back-of-Book Index, or tiny header-only stubs without prose."""
         import re
-        lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+        stripped = (text or "").strip()
+        if len(stripped) < 140:
+            return True
+        low_text = stripped.lower()
+        if "table of contents" in low_text or "....... " in low_text:
+            return True
+        lines = [ln.strip() for ln in stripped.splitlines() if ln.strip()]
         if len(lines) < 4:
             return False
         trailing_page_lines = sum(
@@ -399,13 +405,28 @@ class VectorStore:
             except Exception:
                 pass
 
-        resp = client.query_points(
-            collection_name=collection_name,
-            query=query_embedding,
-            query_filter=q_filter,
-            limit=limit,
-            with_payload=True
-        )
+        try:
+            resp = client.query_points(
+                collection_name=collection_name,
+                query=query_embedding,
+                query_filter=q_filter,
+                limit=limit,
+                with_payload=True
+            )
+        except Exception:
+            # Recover cleanly if idle HTTP/TLS keep-alive socket was closed after inactivity
+            if client is self.client:
+                self.client = self._init_client()
+                client = self.client
+                resp = client.query_points(
+                    collection_name=collection_name,
+                    query=query_embedding,
+                    query_filter=q_filter,
+                    limit=limit,
+                    with_payload=True
+                )
+            else:
+                raise
         rtt_ms = round((time.perf_counter() - t_net) * 1000.0, 2)
         points = list(resp.points)
         # Embedded Qdrant runs in-process so RTT == HNSW engine time

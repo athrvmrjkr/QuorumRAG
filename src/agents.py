@@ -188,7 +188,14 @@ class RAGAgents:
         return attempts
 
     @staticmethod
-    def _build_kwargs(model: str, messages: List[Dict[str, str]], json_mode: bool, max_tokens: int, stream: bool = False) -> Dict[str, Any]:
+    def _build_kwargs(
+        model: str,
+        messages: List[Dict[str, str]],
+        json_mode: bool,
+        max_tokens: int,
+        stream: bool = False,
+        reasoning_effort: str = "low"
+    ) -> Dict[str, Any]:
         kwargs: Dict[str, Any] = {
             "model": model,
             "messages": messages,
@@ -199,7 +206,7 @@ class RAGAgents:
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
         if "gpt-oss" in model and "safeguard" not in model:
-            kwargs["reasoning_effort"] = "low"
+            kwargs["reasoning_effort"] = reasoning_effort
         return kwargs
 
     def _call_ollama(self, messages: List[Dict[str, str]], json_mode: bool = False) -> str:
@@ -222,14 +229,15 @@ class RAGAgents:
         messages: List[Dict[str, str]],
         json_mode: bool = False,
         role: str = "small",
-        max_tokens: int = 2048
+        max_tokens: int = 2048,
+        reasoning_effort: str = "low"
     ) -> Tuple[str, str]:
         """Sync completion returning (text, model_used) with model/key failover."""
         for key, model in self._candidate_attempts(role):
             client = self._get_sync_client(key)
             if not client:
                 continue
-            kwargs = self._build_kwargs(model, messages, json_mode=json_mode, max_tokens=max_tokens, stream=False)
+            kwargs = self._build_kwargs(model, messages, json_mode=json_mode, max_tokens=max_tokens, stream=False, reasoning_effort=reasoning_effort)
             try:
                 resp = client.chat.completions.create(**kwargs)
                 return (resp.choices[0].message.content or "").strip(), model
@@ -258,14 +266,15 @@ class RAGAgents:
         messages: List[Dict[str, str]],
         json_mode: bool = False,
         role: str = "small",
-        max_tokens: int = 2048
+        max_tokens: int = 2048,
+        reasoning_effort: str = "low"
     ) -> Tuple[str, str]:
         """True async completion returning (text, model_used) with failover."""
         for key, model in self._candidate_attempts(role):
             client = self._get_async_client(key)
             if not client:
                 continue
-            kwargs = self._build_kwargs(model, messages, json_mode=json_mode, max_tokens=max_tokens, stream=False)
+            kwargs = self._build_kwargs(model, messages, json_mode=json_mode, max_tokens=max_tokens, stream=False, reasoning_effort=reasoning_effort)
             try:
                 resp = await client.chat.completions.create(**kwargs)
                 return (resp.choices[0].message.content or "").strip(), model
@@ -460,8 +469,9 @@ class RAGAgents:
             "4. Mathematical LaTeX Formatting Rules:\n"
             "   - Wrap block formulas in standalone $$ ... $$ on separate lines and inline variables in $ ... $.\n"
             "   - Use explicit subscripts with underscores (e.g., d_k, Q_i, \\text{head}_i) and always close delimiters.\n"
-            "5. Insufficient Evidence: ONLY if NONE of the retrieved chunks address the question at all, reply strictly:\n"
-            "   'The provided documents do not contain sufficient information to answer this question.' Otherwise synthesize strictly from what the chunks provide."
+            "5. Partial vs Missing Evidence:\n"
+            "   - If the chunks contain relevant facts that answer part of the question (even if a secondary detail like an exact formula or comparison column is missing), ALWAYS synthesize the supported answer cleanly and add one short note stating which specific sub-detail was not present in the retrieved excerpts.\n"
+            "   - ONLY reply 'The provided documents do not contain sufficient information to answer this question.' when ZERO retrieved chunks contain relevant facts."
         )
 
         user_prompt = (
@@ -648,14 +658,15 @@ class RAGAgents:
     ) -> List[Dict[str, str]]:
         context_snippets = _format_context_chunks(context_chunks)
         system_prompt = (
-            "You are a Ragas-style Atomic Claim Entailment & Fact-Checking Auditor.\n"
-            "Decompose the DRAFT ANSWER into atomic factual statements and check EACH statement strictly against the REFERENCE CONTEXT.\n\n"
+            "You are a Ragas-style Semantic Claim Entailment & Fact-Checking Auditor.\n"
+            "Decompose the DRAFT ANSWER into atomic factual statements and check EACH statement by semantic entailment against the REFERENCE CONTEXT.\n\n"
             "RULES:\n"
-            "1. Ignore pure formatting headings or polite transitions.\n"
-            "2. 'verified_claims': list of short atomic factual claims directly supported/entailed by the context.\n"
-            "3. 'unsupported_claims': list of any factual/mathematical claims NOT supported or contradicted by the context.\n"
-            "4. 'reasoning': 1-2 sentence audit summary citing specific chunks/pages.\n"
-            "5. If the draft explicitly states that the documents do not contain enough information, keep BOTH lists empty.\n"
+            "1. Evaluate MEANING, not exact verbatim wording. Paraphrased definitions, synthesized comparison-table summaries, and standard equivalent notation clearly implied by the chunks are VERIFIED.\n"
+            "2. Ignore pure Markdown headings, table headers, citation tags, and polite transitions.\n"
+            "3. 'verified_claims': list of short atomic factual claims supported/entailed by the context.\n"
+            "4. 'unsupported_claims': ONLY list concrete factual, numeric, or mathematical claims that contradict the context or introduce external facts/formulas not inferable from the chunks.\n"
+            "5. 'reasoning': 1-2 sentence audit summary citing specific chunks/pages.\n"
+            "6. If the draft explicitly states that the documents do not contain enough information, keep BOTH lists empty.\n"
             "Output STRICT JSON with keys: verified_claims (list of strings), unsupported_claims (list of strings), reasoning (string)."
         )
         user_prompt = (
@@ -756,7 +767,7 @@ class RAGAgents:
         t0 = time.perf_counter()
         with logfire.span("critic_agent", query_len=len(query), threshold=threshold):
             messages = self._build_critic_messages(query, context_chunks, draft_answer)
-            raw, model = self._chat_completion(messages, json_mode=True, role="small", max_tokens=1536)
+            raw, model = self._chat_completion(messages, json_mode=True, role="small", max_tokens=2048, reasoning_effort="low")
             res = self._compute_entailment_result(raw, draft_answer, model, t0, threshold=threshold)
             logfire.info(
                 "Critic audit complete",
@@ -777,7 +788,7 @@ class RAGAgents:
         t0 = time.perf_counter()
         with logfire.span("critic_agent", query_len=len(query), threshold=threshold):
             messages = self._build_critic_messages(query, context_chunks, draft_answer)
-            raw, model = await self._achat_completion(messages, json_mode=True, role="small", max_tokens=1536)
+            raw, model = await self._achat_completion(messages, json_mode=True, role="small", max_tokens=2048, reasoning_effort="low")
             res = self._compute_entailment_result(raw, draft_answer, model, t0, threshold=threshold)
             logfire.info(
                 "Critic audit complete",
