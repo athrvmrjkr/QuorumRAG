@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Quorum AI — Live Architecture Flow (Interview Visualizer)</title>
   <style>
     :root {
@@ -25,15 +25,16 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
       line-height: 1.5;
       padding: 20px;
-      min-height: 100vh;
+      min-height: 100dvh;
     }
 
-    .container { max-width: 1380px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .container { max-width: 1380px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
     .panel {
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 14px;
       padding: 16px;
+      min-width: 0;
     }
 
     .header-top {
@@ -49,7 +50,8 @@
 
     .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .btn {
-      padding: 6px 12px;
+      padding: 7px 12px;
+      min-height: 34px;
       border-radius: 8px;
       font-size: 12px;
       font-weight: 600;
@@ -57,6 +59,7 @@
       background: var(--secondary);
       color: var(--secondary-foreground);
       cursor: pointer;
+      touch-action: manipulation;
       transition: opacity 0.15s ease, transform 0.1s ease;
     }
     .btn:hover { opacity: 0.9; }
@@ -72,6 +75,7 @@
       border: 1px solid var(--border);
       border-radius: 6px;
       padding: 5px 8px;
+      min-height: 32px;
       font-size: 12px;
     }
 
@@ -84,8 +88,12 @@
       padding-top: 12px;
       border-top: 1px solid var(--border);
     }
+    .scenarios::-webkit-scrollbar { display: none; }
     .scenario-btn {
-      padding: 6px 12px;
+      flex-shrink: 0;
+      white-space: nowrap;
+      padding: 7px 12px;
+      min-height: 32px;
       border-radius: 9999px;
       font-size: 12px;
       font-weight: 500;
@@ -93,6 +101,7 @@
       background: var(--content);
       color: var(--muted-foreground);
       cursor: pointer;
+      touch-action: manipulation;
       transition: all 0.15s ease;
     }
     .scenario-btn:hover { color: var(--foreground); }
@@ -108,13 +117,68 @@
       grid-template-columns: 1fr;
       gap: 16px;
       align-items: start;
+      min-width: 0;
     }
     @media (min-width: 1024px) {
       .main-grid { grid-template-columns: 2fr 1fr; }
     }
 
-    .svg-wrap { overflow-x: auto; padding: 12px; }
-    .flow-svg { width: 100%; min-width: 760px; height: auto; display: block; }
+    .diagram-panel { padding: 12px; min-width: 0; }
+    .mobile-step-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      margin-bottom: 10px;
+      border-radius: 10px;
+      background: var(--content);
+      border: 1px solid var(--border);
+    }
+    .mobile-step-meta { min-width: 0; flex: 1; }
+    .mobile-step-meta .m-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--foreground);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .mobile-step-meta .m-hint { font-size: 11px; color: var(--muted-foreground); }
+    .mobile-inspect-toast {
+      display: none;
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--content);
+      border: 1px solid var(--primary);
+      font-size: 12px;
+    }
+    .mobile-inspect-toast.show { display: block; }
+    @media (min-width: 1024px) {
+      .mobile-step-bar, .mobile-inspect-toast { display: none !important; }
+    }
+
+    .svg-wrap {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      border-radius: 10px;
+    }
+    .flow-svg { width: 100%; min-width: 700px; height: auto; display: block; }
+
+    @media (max-width: 768px) {
+      body { padding: 10px; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+      .container { gap: 10px; }
+      .panel { padding: 12px; border-radius: 12px; }
+      h1 { font-size: 17px; }
+      .scenarios {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        padding-bottom: 4px;
+      }
+      .scenarios-label { display: none; }
+    }
     .flow-svg text { user-select: none; }
 
     .node-card { transition: filter 0.25s ease; cursor: pointer; }
@@ -210,7 +274,7 @@
         </div>
       </div>
       <div class="scenarios">
-        <span style="font-size:12px;color:var(--muted-foreground);font-weight:600;">Flow Scenario:</span>
+        <span class="scenarios-label" style="font-size:12px;color:var(--muted-foreground);font-weight:600;">Flow Scenario:</span>
         <button data-scenario="happy" class="scenario-btn"></button>
         <button data-scenario="injection" class="scenario-btn"></button>
         <button data-scenario="offtopic" class="scenario-btn"></button>
@@ -220,8 +284,16 @@
     </div>
 
     <div class="main-grid">
-      <div class="panel svg-wrap">
-        <svg id="archSvg" viewBox="0 0 1120 790" class="flow-svg">
+      <div class="panel diagram-panel">
+        <div class="mobile-step-bar">
+          <div class="mobile-step-meta">
+            <div id="mobileStepTitle" class="m-title">Step 1</div>
+            <div class="m-hint">Swipe diagram to pan · Tap any box to inspect</div>
+          </div>
+          <button id="btnFollow" class="btn btn-primary" style="flex-shrink:0;">Follow: On</button>
+        </div>
+        <div id="svgWrap" class="svg-wrap">
+          <svg id="archSvg" viewBox="0 0 1120 790" class="flow-svg">
           <defs>
             <filter id="glowCyan" x="-80%" y="-80%" width="260%" height="260%">
               <feGaussianBlur stdDeviation="5" result="blur" />
@@ -404,6 +476,14 @@
             <circle id="dotCore" r="7.5" fill="#ffffff" stroke="#38bdf8" stroke-width="3" filter="url(#glowCyan)" opacity="0" />
           </g>
         </svg>
+        </div>
+        <div id="mobileInspectToast" class="mobile-inspect-toast">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
+            <strong id="mobileInspTitle" style="color:var(--primary);"></strong>
+            <button id="closeMobileInsp" class="btn" style="padding:2px 8px;min-height:24px;">Close</button>
+          </div>
+          <p id="mobileInspBody" style="color:var(--muted-foreground);line-height:1.45;"></p>
+        </div>
       </div>
 
       <div class="sidebar">
@@ -729,9 +809,13 @@
     let stepIndex = 0;
     let progress = 0;
     let isPlaying = true;
+    let followDot = true;
     let speed = 1.0;
     let lastTs = null;
     const STEP_DURATION_MS = 2200;
+
+    const svgWrap = document.getElementById("svgWrap");
+    const btnFollow = document.getElementById("btnFollow");
 
     const dotCore = document.getElementById("dotCore");
     const dotHalo = document.getElementById("dotHalo");
@@ -758,6 +842,7 @@
 
       document.getElementById("stepCounter").textContent = `Step ${stepIndex + 1} / ${scenario.steps.length}`;
       document.getElementById("stepTitle").textContent = step.title;
+      document.getElementById("mobileStepTitle").textContent = `${stepIndex + 1}/${scenario.steps.length} · ${step.title}`;
       document.getElementById("stepSubtitle").textContent = step.subtitle;
       document.getElementById("stepDescription").textContent = step.desc;
       document.getElementById("stepInterview").textContent = step.interview;
@@ -774,7 +859,18 @@
         activeEdge.setAttribute("marker-end", "url(#arrowActive)");
       }
       const activeNode = document.getElementById(`node-${step.node}`);
-      if (activeNode) activeNode.classList.add("node-active");
+      if (activeNode) {
+        activeNode.classList.add("node-active");
+        if (followDot && svgWrap.scrollWidth > svgWrap.clientWidth + 4) {
+          const rectEl = activeNode.querySelector("rect");
+          if (rectEl) {
+            const boxCenterX = parseFloat(rectEl.getAttribute("x")) + parseFloat(rectEl.getAttribute("width")) / 2;
+            const scale = svgWrap.scrollWidth / 1120;
+            const targetLeft = Math.max(0, boxCenterX * scale - svgWrap.clientWidth / 2);
+            svgWrap.scrollTo({ left: targetLeft, behavior: "smooth" });
+          }
+        }
+      }
 
       const c = scenario.color;
       dotCore.setAttribute("stroke", c);
@@ -887,6 +983,16 @@
       speed = parseFloat(e.target.value) || 1.0;
     });
 
+    btnFollow.addEventListener("click", () => {
+      followDot = !followDot;
+      btnFollow.textContent = followDot ? "Follow: On" : "Follow: Off";
+      btnFollow.classList.toggle("btn-primary", followDot);
+    });
+
+    document.getElementById("closeMobileInsp").addEventListener("click", () => {
+      document.getElementById("mobileInspectToast").classList.remove("show");
+    });
+
     document.querySelectorAll(".node-card").forEach((nodeEl) => {
       nodeEl.addEventListener("click", () => {
         const key = nodeEl.dataset.node;
@@ -894,6 +1000,9 @@
         if (info) {
           document.getElementById("inspTitle").textContent = info.title;
           document.getElementById("inspBody").textContent = info.body;
+          document.getElementById("mobileInspTitle").textContent = info.title;
+          document.getElementById("mobileInspBody").textContent = info.body;
+          document.getElementById("mobileInspectToast").classList.add("show");
         }
       });
     });
