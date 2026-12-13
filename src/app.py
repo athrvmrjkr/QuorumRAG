@@ -27,6 +27,12 @@ logfire.instrument_fastapi(app)
 
 # Initialize workflow once at startup
 rag_workflow = RAGWorkflow()
+ARCHITECTURE_FLOW_PATH = Path(__file__).resolve().parent / "architecture_flow.html"
+ARCHITECTURE_FLOW_HTML = (
+    ARCHITECTURE_FLOW_PATH.read_text(encoding="utf-8")
+    if ARCHITECTURE_FLOW_PATH.exists()
+    else ""
+)
 
 
 class ChatRequest(BaseModel):
@@ -55,6 +61,14 @@ class ChatResponse(BaseModel):
 async def serve_chat_ui():
     """Serves the Ruixen Moon Chat interface with Spline 3D background."""
     return HTMLResponse(content=HTML_TEMPLATE)
+
+
+@app.get("/architecture", response_class=HTMLResponse)
+async def serve_architecture_flow():
+    """Serves the interactive live architecture flow visualizer."""
+    if not ARCHITECTURE_FLOW_HTML:
+        raise HTTPException(status_code=404, detail="Architecture visualizer not found.")
+    return HTMLResponse(content=ARCHITECTURE_FLOW_HTML)
 
 
 @app.get("/health")
