@@ -39,47 +39,53 @@ Standard Retrieval-Augmented Generation (RAG) pipelines suffer from three fundam
                        │     User Browser Client (100dvh)       │
                        │   Spline 3D Scene + MathJax 3 Engine   │
                        └──────────────────┬─────────────────────┘
-                                          │ POST /api/chat/stream
+                                          │ POST /api/chat/stream (or /api/chat/sse)
                                           ▼
                       ┌──────────────────────────────────────────┐
-                      │        FastAPI ASGI Engine               │
-                      │  - Non-blocking SSE NDJSON Stream        │
-                      │  - Pydantic Logfire Tracing              │
-                      │  - Kernel malloc_trim Memory Guard       │
+                      │         FastAPI Async ASGI Engine        │
+                      │  - Async NDJSON & text/event-stream SSE  │
+                      │  - Pydantic Logfire OTel Tracing         │
+                      │  - Kernel malloc_trim(0) & /health probe │
                       └──────────────────┬───────────────────────┘
                                          │
+                                         ▼
+                      ┌──────────────────────────────────────────┐
+                      │ Stage 0: Prompt Injection Guard          │
+                      │ meta-llama/llama-prompt-guard-2-86m      │
+                      └──────────────────┬───────────────────────┘
+                                         │ (Safe Prompt)
         ┌────────────────────────────────┼────────────────────────────────┐
-        │ Stage 1: Domain Guardrail      │ Stage 2: Dense Cloud Retrieval │
+        │ Stage 1: Domain Intent Router  │ Stage 2: Dense Cloud Retrieval │
         │                                │                                │
-        │ [User Query]                   │ [bge-small-en-v1.5 Bi-Encoder] │
-        │        │                       │                │               │
-        │        ▼                       │                ▼               │
-        │ Fast Domain Router             │ Qdrant Cloud Vector Cluster    │
-        │ (AI, ML, Stats, System Design) │ Cosine Similarity Search       │
+        │ openai/gpt-oss-20b (JSON)      │ bge-small-en-v1.5 (384-dim)    │
+        │        │                       │        │                       │
+        │        ▼                       │        ▼                       │
+        │ Domain Guardrail Check         │ Qdrant Cloud HNSW (37,699 vec) │
+        │ (Blocks off-topic early)       │ + TOC/Index Stub Filter (top-6)│
         └────────────────┬───────────────┴────────────────┬───────────────┘
                          │                                │
                          └────────────────┬───────────────┘
                                           ▼
                         ┌──────────────────────────────────┐
-                        │   Stage 3: Synthesizer Agent     │
-                        │   - Grounded Context Injection   │
-                        │   - LaTeX Math & Markdown Tables │
-                        │   - Real-Time Token Streaming    │
+                        │ Stage 3: Synthesizer Agent       │
+                        │ - openai/gpt-oss-120b (Groq LPU) │
+                        │ - Grounded Context Injection     │
+                        │ - LaTeX Math & Comparison Tables │
                         └─────────────────┬────────────────┘
                                           │
                                           ▼
                         ┌──────────────────────────────────┐
-                        │   Stage 4: Anti-Hallucination    │
-                        │             Critic Agent         │
-                        │   - Fact-checking & citations    │
-                        │   - Confidence score calculation │
-                        │   - Low-confidence replacement   │
+                        │ Stage 4: Semantic Entailment     │
+                        │          Critic Agent            │
+                        │ - openai/gpt-oss-20b Auditor     │
+                        │ - Verified / Total Claim Ratio   │
+                        │ - Gate Replacement if < tau=0.60 │
                         └─────────────────┬────────────────┘
                                           │
                                           ▼
                        ┌─────────────────────────────────────┐
-                       │ Final Verified SSE Payload Stream:  │
-                       │ Tokens + Confidence % + Source Page │
+                       │ Final Verified Stream Payload:      │
+                       │ Tokens + Confidence % + Page Citations│
                        └─────────────────────────────────────┘
 ```
 
@@ -87,10 +93,11 @@ Standard Retrieval-Augmented Generation (RAG) pipelines suffer from three fundam
 
 ## ⚡ Key Capabilities
 
-- **Real-Time Async Streaming Verification:** True `async def` NDJSON & SSE (`text/event-stream`) streaming at **477.9 tok/s avg (`486.3` peak)** with live atomic claim entailment auditing.
-- **Atomic Claim Entailment Critic:** Decomposes answers into factual claims, checks each against retrieved chunks, and halts outputs below the calibrated rejection threshold ($\tau = 0.60$).
+- **Real-Time Async Streaming Verification:** True `async def` NDJSON (`/api/chat/stream`) & SSE (`/api/chat/sse`) streaming at **477.9 tok/s avg (`486.3` peak)** with live atomic claim entailment auditing.
+- **Semantic Atomic Claim Entailment Critic:** Decomposes answers into factual claims, checks semantic entailment against retrieved `<DOCUMENT_CHUNK>` payloads, and halts outputs below the calibrated rejection threshold ($\tau = 0.60$).
 - **Two-Layer Input Guardrails:** Screens prompt injections via `llama-prompt-guard-2-86m` (`287.5 ms` p50) and off-topic chatter via `gpt-oss-20b` (`580.5 ms` p50), blocking unrelated noise before vector search.
-- **Sub-180MB Live Server Memory (`161.65 MB` RSS):** Enforces single-thread execution (`OMP_NUM_THREADS=1`, `ORT_THREAD_POOL_SIZE=1`), lazy ONNX initialization, and Linux `glibc` `malloc_trim(0)` heap compaction for 512MB cloud tiers.
+- **TOC/Index Stub Filtering & Socket Recovery:** Filters out noisy Table-of-Contents, Back-of-Book Index, and tiny `<140`-char header stubs over a `3x` Qdrant candidate pool while auto-recovering idle cloud sockets.
+- **Sub-180MB Live Server Memory (`161.65 MB` idle RSS):** Enforces single-thread execution (`OMP_NUM_THREADS=1`, `ORT_THREAD_POOL_SIZE=1`), lazy ONNX initialization, and Linux `glibc` `malloc_trim(0)` heap compaction for 512MB cloud tiers.
 - **Glassmorphic Ruixen UI:** Custom dual-ring orbital brand emblem, dynamic viewport ergonomics (`100dvh`), and full mobile horizontal touch actions.
 
 ---
@@ -165,9 +172,12 @@ pip install -r requirements.txt
 ### 3. Configure Environment Variables
 Create a `.env` file in the root directory:
 ```env
-# Groq Inference Key & Model
+# Groq Inference Keys & Tiered Models (Free Tier)
 GROQ_API_KEY=gsk_your_groq_api_key_here
-GROQ_MODEL=openai/gpt-oss-20b
+GROQ_MODEL=openai/gpt-oss-120b
+GROQ_MODEL_BIG=openai/gpt-oss-120b
+GROQ_MODEL_SMALL=openai/gpt-oss-20b
+GROQ_MODEL_GUARD=meta-llama/llama-prompt-guard-2-86m
 
 # Qdrant Cloud or Local Vector Database
 QDRANT_URL=https://your-cluster-url.cloud.qdrant.io:6333
@@ -176,7 +186,7 @@ QDRANT_COLLECTION=agentic_rag
 
 # Embeddings & Retrieval Parameters
 EMBEDDING_MODEL=BAAI/bge-small-en-v1.5
-TOP_K_CHUNKS=4
+TOP_K_CHUNKS=6
 CONFIDENCE_THRESHOLD=0.60
 ENABLE_CROSS_ENCODER=false
 
@@ -187,7 +197,7 @@ LOGFIRE_TOKEN=
 ### 4. Ingest Documents (Optional)
 Place your reference technical PDFs in the `data/` directory and run:
 ```bash
-python src/ingestion.py
+python -m src.main --ingest-dir data
 ```
 
 ### 5. Launch Application
